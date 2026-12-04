@@ -135,7 +135,7 @@ describe("inventário da unidade", () => {
     render(<InventarioDaUnidadeView inventario={INVENTARIO} catalogo={BENS} unidades={[]} permissoes={permissoes} filtrado={false} />);
   }
 
-  it("só ver: lê, imprime e exporta — e nada mais", () => {
+  it("só ver: lê, imprime, gera o PDF e exporta — e nada mais", () => {
     montar(SO_VER);
     for (const nome of [/abrir conferência/i, /novo ambiente/i, /copiar de outra unidade/i, /registrar avaria/i, /colocar bem/i]) {
       expect(screen.queryByRole("button", { name: nome }), String(nome)).toBeNull();
@@ -144,6 +144,10 @@ describe("inventário da unidade", () => {
     expect(within(cozinha).queryAllByRole("button")).toHaveLength(0);
     expect(screen.getByRole("link", { name: /imprimir lista/i })).toBeTruthy();
     expect(screen.getByRole("link", { name: /exportar planilha/i })).toBeTruthy();
+    // O relatório em PDF é leitura: quem só vê também gera, e já abre pedindo o PDF.
+    expect(screen.getByRole("link", { name: /gerar pdf/i }).getAttribute("href")).toMatch(
+      /^\/app\/inventario\/relatorio\?unidade=.+&pdf=1$/,
+    );
   });
 
   it("completo: cada ação aparece", () => {

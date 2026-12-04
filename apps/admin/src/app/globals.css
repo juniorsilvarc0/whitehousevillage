@@ -215,6 +215,17 @@ body::before {
   @page { margin: 12mm; }
 }
 
+/* Relatório do inventário: a capa escura e os selos de quantidade são parte do
+   documento — sem isto o navegador os "economiza" e imprime em branco. */
+.relatorio-do-inventario,
+.relatorio-do-inventario * {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+@media print {
+  body:has(.relatorio-do-inventario) { background: #fff; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after {
     animation-duration: 0.01ms !important;
