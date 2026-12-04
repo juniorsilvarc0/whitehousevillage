@@ -154,7 +154,7 @@ func TestGanhoRecusadoPelaDataOcupadaNaoFechaAOportunidade(t *testing.T) {
 	contato := a.contato(t)
 	completa := a.produto(t, "completa")
 
-	entrada, saida := a.dia(200), a.dia(203)
+	entrada, saida := a.dia(200), a.dia(204)
 
 	// A casa inteira exige as OITO unidades. Uma ocupada basta para o motor
 	// recusar — e é o mesmo caminho por onde a alta temporada recusa de verdade.
@@ -211,7 +211,7 @@ func TestGanharCriaAReservaEmHoldEFechaAOportunidade(t *testing.T) {
 	produto := a.produto(t, "apto-2s")
 	_, etapas := a.funilDoSeed(t)
 
-	entrada, saida := a.dia(210), a.dia(213)
+	entrada, saida := a.dia(210), a.dia(214)
 	card := a.criarOportunidade(t, token, map[string]any{
 		"contact_id": contato, "unit_type_id": produto,
 		"check_in": entrada, "check_out": saida,
@@ -321,7 +321,10 @@ func TestGanharComPreReservaVinculadaResponde200SemCriarOutra(t *testing.T) {
 	contato := a.contato(t)
 	produto := a.produto(t, "cobertura")
 
-	entrada, saida := a.dia(220), a.dia(222)
+	// Quatro noites: é o MAIOR mínimo do catálogo de teste (réveillon e
+	// carnaval). Com duas, a data relativa a hoje cai um dia na alta (mínimo 3)
+	// e o orçamento é recusado — foi o que aconteceu em dezembro de 2026.
+	entrada, saida := a.dia(220), a.dia(224)
 	card := a.criarOportunidade(t, token, map[string]any{
 		"contact_id": contato, "unit_type_id": produto,
 		"check_in": entrada, "check_out": saida,

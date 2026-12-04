@@ -7,6 +7,7 @@ import {
   Copy,
   DoorOpen,
   FileSpreadsheet,
+  FileText,
   Pencil,
   Plus,
   Power,
@@ -149,6 +150,14 @@ export function InventarioDaUnidadeView({
         >
           <Printer aria-hidden="true" />
           Imprimir lista
+        </Link>
+        <Link
+          href={`/app/inventario/relatorio?unidade=${unit.id}&pdf=1`}
+          target="_blank"
+          className={cn(buttonVariants({ size: "sm", variant: "ghost" }))}
+        >
+          <FileText aria-hidden="true" />
+          Gerar PDF
         </Link>
         <a href={linkDeExportacao({ unidade: unit.id })} download className={cn(buttonVariants({ size: "sm", variant: "ghost" }))}>
           <FileSpreadsheet aria-hidden="true" />
