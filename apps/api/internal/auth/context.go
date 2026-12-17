@@ -26,6 +26,12 @@ type Usuario struct {
 	Nome         string
 	Email        string
 	Permissoes   Conjunto
+
+	// TokenDeAPI é o id do token de API que autenticou a requisição, ou
+	// uuid.Nil quando foi a sessão do painel (JWT). SomenteLeitura diz se o
+	// token recortou a matriz às células `ver` (ver RecortarSomenteLeitura).
+	TokenDeAPI     uuid.UUID
+	SomenteLeitura bool
 }
 
 // WithUser injeta a identidade no contexto da requisição.

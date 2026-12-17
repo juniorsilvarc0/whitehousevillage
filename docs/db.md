@@ -1363,8 +1363,7 @@ channel_conflicts(id, listing_id, unit_id, period, our_reservation_id?, external
 ## 13. Integrações e auditoria
 
 ```
-api_tokens(id, name, prefix, token_hash UNIQUE, scopes text[], expires_at, last_used_at, revoked_at, created_by)
-webhooks(id, name, url, events text[], secret, active)                  -- ↑ ainda não existem
+webhooks(id, name, url, events text[], secret, active)                  -- ↓ ainda não existem
 webhook_deliveries(id, webhook_id, event, payload jsonb, attempt, status_code,
                    response_body, error, next_retry_at, delivered_at, dead_at)
 integration_logs(id, provider, direction, action, status, payload jsonb, error, created_at)
@@ -1377,9 +1376,22 @@ audit_log(id, property_id, actor_id, action, entity, entity_id, before jsonb, af
 pii_access_log(id, actor_id, contact_id, reason, at)
 ```
 
-**As quatro primeiras ainda não existem no banco** (`api_tokens`, `webhooks`,
-`webhook_deliveries`, `integration_logs`) — entram com o módulo de integrações. As
-quatro de baixo existem e foram conferidas coluna a coluna.
+**As três primeiras ainda não existem no banco** (`webhooks`,
+`webhook_deliveries`, `integration_logs`) — entram com o resto do módulo de
+integrações. As de baixo existem e foram conferidas coluna a coluna.
+
+`api_tokens` existe desde `20261217120000`, e com desenho diferente do que esta
+seção projetava (`scopes text[]`):
+
+```
+api_tokens(id, property_id, user_id, name, prefix, token_hash bytea UNIQUE, read_only,
+           expires_at, last_used_at, revoked_at, created_by, created_at, updated_at)
+```
+
+O token **age como `user_id`**, com a matriz do perfil dele — nenhuma matriz
+paralela (regra 8). `read_only` é o único recorte. Só o `sha256` (32 bytes,
+CHECK) é gravado; `prefix` casa `^whv_[A-Za-z0-9_-]{6,12}$`. Revogação soft.
+Ver `docs/integracao.md` §5 e §6a.
 
 `audit_log` particionado por mês a partir do segundo ano — **ainda não está
 particionado**; hoje é tabela simples, e a partição é decisão de operação, não de

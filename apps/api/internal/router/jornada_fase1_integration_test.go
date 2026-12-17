@@ -666,8 +666,12 @@ func TestCancelarComDezDiasDeAntecedenciaReteMetadeDoSinal(t *testing.T) {
 		`SELECT (now() AT TIME ZONE timezone)::date FROM properties WHERE id = $1`, propriedade).Scan(&hoje); err != nil {
 		t.Fatalf("lendo o dia da casa: %v", err)
 	}
+	// Quatro noites: é o MAIOR mínimo do catálogo de teste (réveillon e alta
+	// temporada). Com três, a suíte ficou vermelha em dezembro, quando dez
+	// dias à frente caiu na alta — MIN_STAY_NOT_MET antes de chegar ao
+	// cancelamento que este teste existe para provar.
 	entrada := hoje.AddDate(0, 0, 10).Format("2006-01-02")
-	saida := hoje.AddDate(0, 0, 13).Format("2006-01-02")
+	saida := hoje.AddDate(0, 0, 14).Format("2006-01-02")
 
 	const sinalPago = int64(100000)
 

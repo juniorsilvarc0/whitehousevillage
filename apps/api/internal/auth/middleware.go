@@ -2,6 +2,7 @@ package auth
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -35,6 +36,11 @@ func (a *Autenticador) Middleware(next http.Handler) http.Handler {
 			return
 		}
 
+		if EhTokenDeAPI(bruto) {
+			a.autenticarTokenDeAPI(w, r, next, bruto)
+			return
+		}
+
 		claims, err := a.jwt.Parse(bruto)
 		if err != nil {
 			if errors.Is(err, ErrTokenExpirado) {
@@ -63,6 +69,39 @@ func (a *Autenticador) Middleware(next http.Handler) http.Handler {
 		ctx = httpx.ComAtor(ctx, usuario.ID.String())
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// autenticarTokenDeAPI é o ramo do token `whv_`. A identidade montada é a do
+// usuário dono, pelo MESMO CarregarSessao do login: perfil, matriz e o filtro
+// de conta ativa vêm do banco a cada requisição, e um token nunca vê mais do
+// que o usuário dele veria no painel.
+func (a *Autenticador) autenticarTokenDeAPI(w http.ResponseWriter, r *http.Request, next http.Handler, bruto string) {
+	token, err := a.repo.ResolverTokenDeAPI(r.Context(), HashDoTokenDeAPI(bruto))
+	if err != nil {
+		httpx.Error(w, r, err)
+		return
+	}
+
+	usuario, err := a.repo.CarregarSessao(r.Context(), token.UsuarioID)
+	if err != nil {
+		httpx.Error(w, r, err)
+		return
+	}
+	usuario.TokenDeAPI = token.ID
+	if token.SomenteLeitura {
+		usuario.SomenteLeitura = true
+		RecortarSomenteLeitura(usuario)
+	}
+
+	// Carimbo de uso fora do caminho crítico de erro: falhar em gravar
+	// `last_used_at` não pode negar uma requisição legítima.
+	if err := a.repo.CarimbarUsoDoToken(r.Context(), token.ID); err != nil {
+		slog.WarnContext(r.Context(), "não consegui carimbar o uso do token de API", "token_id", token.ID, "err", err)
+	}
+
+	ctx := WithUser(r.Context(), usuario)
+	ctx = httpx.ComAtor(ctx, usuario.ID.String())
+	next.ServeHTTP(w, r.WithContext(ctx))
 }
 
 func tokenDoHeader(r *http.Request) string {

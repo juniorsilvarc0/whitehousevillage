@@ -327,6 +327,15 @@ tags:
       O barramento de eventos que faz o mapa de ocupação e o kanban se atualizarem
       sozinhos. O evento diz **que** algo mudou, nunca **o que** mudou.
 
+  - name: Integrações
+    description: |
+      Tokens de API e o servidor MCP (`docs/integracao.md` §6). Um token
+      `whv_…` é a credencial de um **usuário** para máquinas: quem o apresenta
+      age como esse usuário, com a matriz do perfil dele relida a cada pedido,
+      opcionalmente recortada a só leitura. É com ele que o Claude Code de quem
+      opera o gestor se conecta ao `/mcp` e cadastra, consulta, edita e exclui
+      pelo chat — sob as mesmas permissões, validações e auditoria do painel.
+
 paths:
   # As duas sondas declaram `servers` próprio porque NÃO moram sob `/api/v1`:
   # sonda de saúde não é contrato de negócio. Quem as chama é o healthcheck do
@@ -8650,9 +8659,230 @@ paths:
           description: "`VALIDATION_ERROR` — `details` com cada campo incoerente (`checkin_time`, `cleaning_start`, `business_hours[2].end`, …), ou campo desconhecido (`timezone` e `today` são só leitura)."
           $ref: "#/components/responses/Erro"
 
+  /integrations/api-tokens:
+    get:
+      tags: [Integrações]
+      summary: Lista os tokens de API da casa
+      description: |
+        Nunca devolve o token em texto — só o prefixo (`whv_a1B2c3D4`). Pedido
+        autenticado **por token de API** é recusado com `403` nas seis rotas
+        deste recurso: token não emite, altera nem revoga token.
+      x-rbac: { recurso: integrations, acao: ver }
+      parameters:
+        - { name: page,     in: query, schema: { type: integer, default: 1 } }
+        - { name: per_page, in: query, schema: { type: integer, default: 25, maximum: 100 } }
+        - { name: status,   in: query, schema: { type: string, enum: [active, expired, revoked] } }
+        - { name: user_id,  in: query, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: "#/components/schemas/TokenDeAPI" }
+                  - $ref: "#/components/schemas/Paginacao"
+        "401": { $ref: "#/components/responses/Erro" }
+        "403": { $ref: "#/components/responses/Erro" }
+        "422": { $ref: "#/components/responses/Erro" }
+    post:
+      tags: [Integrações]
+      summary: Emite um token de API (o texto aparece só nesta resposta)
+      description: |
+        O token age como `user_id` (ausente: quem emite), com a matriz do perfil
+        dele. Emitir para **outro** usuário exige ter todas as células que ele
+        tem — é ganhar a identidade dele — e só um administrador emite para um
+        administrador (`403 FORBIDDEN` com `details.missing`).
+
+        A resposta traz o texto puro em `token` **uma única vez** (não é
+        gravado: só o sha256) e, em `mcp`, o endereço do servidor MCP e o
+        comando pronto para o Claude Code.
+      x-rbac: { recurso: integrations, acao: criar }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name:       { type: string, minLength: 1, maxLength: 80, example: Claude Code da recepção }
+                user_id:    { type: string, format: uuid, description: "Usuário como quem o token age. Ausente: quem emite." }
+                read_only:  { type: boolean, default: false, description: "Recorta a matriz do usuário às células `ver`." }
+                expires_at: { type: [string, "null"], format: date-time, description: "Ausente ou nulo: não vence." }
+      responses:
+        "201":
+          description: Criado. `Cache-Control: no-store`.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/TokenDeAPICriado" }
+        "401": { $ref: "#/components/responses/Erro" }
+        "403": { $ref: "#/components/responses/Erro" }
+        "422": { $ref: "#/components/responses/Erro" }
+
+  /integrations/api-tokens/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Integrações]
+      summary: Detalhe do token (sem o texto)
+      x-rbac: { recurso: integrations, acao: ver }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/TokenDeAPI" }
+        "401": { $ref: "#/components/responses/Erro" }
+        "403": { $ref: "#/components/responses/Erro" }
+        "404": { $ref: "#/components/responses/Erro" }
+    put:
+      tags: [Integrações]
+      summary: Substitui nome, só leitura e validade
+      description: |
+        `name` e `read_only` obrigatórios; `expires_at` ausente **limpa** a
+        validade. O usuário do token não muda: trocar de dono é emitir outro.
+        Token revogado não volta (`409 INVALID_STATE_TRANSITION`).
+      x-rbac: { recurso: integrations, acao: editar }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/TokenDeAPIEdicao"
+                - required: [name, read_only]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/TokenDeAPI" }
+        "401": { $ref: "#/components/responses/Erro" }
+        "403": { $ref: "#/components/responses/Erro" }
+        "404": { $ref: "#/components/responses/Erro" }
+        "409": { $ref: "#/components/responses/Erro" }
+        "422": { $ref: "#/components/responses/Erro" }
+    patch:
+      tags: [Integrações]
+      summary: Altera nome, só leitura ou validade
+      description: "Ausente não muda; `expires_at: null` tira a validade."
+      x-rbac: { recurso: integrations, acao: editar }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TokenDeAPIEdicao" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: "#/components/schemas/TokenDeAPI" }
+        "401": { $ref: "#/components/responses/Erro" }
+        "403": { $ref: "#/components/responses/Erro" }
+        "404": { $ref: "#/components/responses/Erro" }
+        "409": { $ref: "#/components/responses/Erro" }
+        "422": { $ref: "#/components/responses/Erro" }
+    delete:
+      tags: [Integrações]
+      summary: Revoga o token
+      description: |
+        Exclusão soft (`revoked_at`), idempotente. Vale na requisição seguinte:
+        o agente que o usava passa a receber `401`.
+      x-rbac: { recurso: integrations, acao: excluir }
+      responses:
+        "204": { description: Revogado }
+        "401": { $ref: "#/components/responses/Erro" }
+        "403": { $ref: "#/components/responses/Erro" }
+        "404": { $ref: "#/components/responses/Erro" }
+
+  /mcp:
+    post:
+      tags: [Integrações]
+      summary: Servidor MCP (Model Context Protocol) do gestor
+      description: |
+        Transporte **Streamable HTTP** do MCP, sem sessão e sem stream: cada
+        POST leva uma mensagem JSON-RPC 2.0 e recebe `application/json` (ou
+        `202` sem corpo, para notificação). `GET` responde `405`, que é como a
+        spec diz "não ofereço SSE". Versões de protocolo: 2025-11-25,
+        2025-06-18, 2025-03-26 e 2024-11-05.
+
+        Autenticação pelo mesmo `Authorization: Bearer` da API — na prática um
+        token `whv_…`. Para o Claude Code:
+
+        ```
+        claude mcp add --transport http whv-gestor https://<gestor>/api/v1/mcp \
+          --header "Authorization: Bearer whv_…"
+        ```
+
+        Ferramentas: `quem_sou_eu`, `listar_operacoes`, `descrever_operacao`
+        e `executar_operacao`. O catálogo é a tabela de rotas autenticadas
+        (menos sessão, SSE, upload de arquivo e a gestão de tokens) e a
+        descrição é este arquivo. `executar_operacao` reentrega o pedido à
+        API com o mesmo token: a célula da matriz, a validação, a
+        idempotência e a auditoria são as da rota de destino.
+      x-rbac: { motivo: "porta; a célula que vale é a da rota de destino" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [jsonrpc, method]
+              properties:
+                jsonrpc: { type: string, const: "2.0" }
+                id:      { type: [string, integer], description: "Ausente: notificação." }
+                method:  { type: string, example: tools/call }
+                params:  { type: object }
+      responses:
+        "200":
+          description: Resposta JSON-RPC (`result` ou `error`).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  jsonrpc: { type: string, const: "2.0" }
+                  id:      { type: [string, integer, "null"] }
+                  result:  { type: object }
+                  error:
+                    type: object
+                    properties:
+                      code:    { type: integer }
+                      message: { type: string }
+        "202": { description: Notificação recebida (sem corpo). }
+        "401": { $ref: "#/components/responses/Erro" }
+        "422": { $ref: "#/components/responses/Erro" }
+
 components:
   securitySchemes:
-    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT ou whv_…
+      description: |
+        O access token JWT da sessão do painel, ou um token de API `whv_…`
+        (tag Integrações). O token de API age como o usuário dono, com a matriz
+        do perfil dele; não serve às rotas de gestão de tokens.
 
   responses:
     Erro:
@@ -8691,6 +8921,40 @@ components:
                   details: { type: object, additionalProperties: true }
 
   schemas:
+    TokenDeAPI:
+      type: object
+      properties:
+        id:           { type: string, format: uuid }
+        name:         { type: string }
+        prefix:       { type: string, example: whv_a1B2c3D4, description: "Começo do token, para reconhecê-lo. Não autentica." }
+        user_id:      { type: string, format: uuid, description: "Usuário como quem o token age." }
+        user_name:    { type: string }
+        read_only:    { type: boolean }
+        expires_at:   { type: [string, "null"], format: date-time }
+        last_used_at: { type: [string, "null"], format: date-time, description: "Precisão de um minuto." }
+        revoked_at:   { type: [string, "null"], format: date-time }
+        created_by:   { type: string, format: uuid }
+        created_at:   { type: string, format: date-time }
+        status:       { type: string, enum: [active, expired, revoked] }
+    TokenDeAPICriado:
+      allOf:
+        - $ref: "#/components/schemas/TokenDeAPI"
+        - type: object
+          required: [token, mcp]
+          properties:
+            token: { type: string, example: whv_a1B2c3D4…, description: "Texto puro. Exibido só nesta resposta." }
+            mcp:
+              type: object
+              properties:
+                url:            { type: string, example: "https://gestor.example.com/api/v1/mcp" }
+                claude_command: { type: string, description: "Comando `claude mcp add` pronto, com o token." }
+    TokenDeAPIEdicao:
+      type: object
+      additionalProperties: false
+      properties:
+        name:       { type: string, minLength: 1, maxLength: 80 }
+        read_only:  { type: boolean }
+        expires_at: { type: [string, "null"], format: date-time }
     Paginacao:
       type: object
       properties:

@@ -99,6 +99,7 @@ const NOME_DA_AREA: Record<string, string> = {
   "crm.leads": "Leads",
   "crm.opportunities": "Funil de vendas",
   inventory: "Cadastro de unidades e produtos",
+  integrations: "Integrações (tokens de API)",
   "inventory.goods": "Inventário de bens",
   maintenance: "Ordens de manutenção",
   quotes: "Orçamentos",

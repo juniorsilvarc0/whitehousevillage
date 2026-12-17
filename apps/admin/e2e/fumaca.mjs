@@ -50,6 +50,8 @@ const TELAS = [
   "/app/agenda?visao=lista",
   "/app/agenda/bloqueios",
   "/app/configuracoes/agenda",
+  // Tokens de API / Claude Code (MCP), recurso `integrations`.
+  "/app/integracoes",
 ];
 
 // `channel: "chrome"` usa o Chrome instalado na máquina — é o que mais se

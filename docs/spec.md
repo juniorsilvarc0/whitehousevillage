@@ -376,10 +376,10 @@ Liberar é `status = cancelled`, como `DELETE /blocks/{id}`: a data volta à ven
 
 ## 14. Integrações
 
-- **Tokens de API**: `whv_` + 32 bytes; guarda apenas `sha256` + prefixo; texto puro exibido uma única vez; escopos e expiração; revogação soft; `last_used_at`.
+- **Tokens de API**: `whv_` + 32 bytes; guarda apenas `sha256` + prefixo; texto puro exibido uma única vez; o token age como um usuário, com a matriz do perfil dele (recorte opcional "só leitura"), em vez de escopos próprios; expiração; revogação soft; `last_used_at`. Entregue em 17/12/2026 (`docs/integracao.md` §5).
 - **Webhooks de saída**: assinatura HMAC-SHA256, outbox com backoff exponencial e jitter, log de cada tentativa, dead-letter e reenvio manual.
 - **Webhooks de entrada**: segredo + `Idempotency-Key`; retry do emissor nunca duplica registro.
-- **Agente de IA**: relay configurável na interface; superfície `/api/v1/integracao/*` como ferramentas (consultar disponibilidade, gerar orçamento, criar pré-reserva, agendar visita) e servidor MCP equivalente.
+- **Agente de IA**: relay configurável na interface; superfície `/api/v1/integracao/*` como ferramentas (consultar disponibilidade, gerar orçamento, criar pré-reserva, agendar visita) e servidor MCP. O servidor MCP (`POST /api/v1/mcp`, entregue em 17/12/2026) cobre a gestão inteira, gerado da tabela de rotas e do contrato — `docs/integracao.md` §6a.
 
 ---
 
