@@ -117,7 +117,7 @@ func TestProtocoloRespondeComoASpecManda(t *testing.T) {
 		t.Fatalf("initialize: %d %s", status, corpo)
 	}
 	status, corpo = pedirMCP(t, s, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"1999-01-01"}}`)
-	if !strings.Contains(corpo, `"protocolVersion":"`+VersoesSuportadas[0]+`"`) {
+	if status != 200 || !strings.Contains(corpo, `"protocolVersion":"`+VersoesSuportadas[0]+`"`) {
 		t.Fatalf("versão desconhecida deveria cair na mais nova: %s", corpo)
 	}
 
