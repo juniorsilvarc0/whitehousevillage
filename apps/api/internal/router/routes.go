@@ -10,6 +10,8 @@ import (
 	"github.com/juniorsilvarc0/whitehousevillage/apps/api/internal/modules/contatos"
 	"github.com/juniorsilvarc0/whitehousevillage/apps/api/internal/modules/crm"
 	"github.com/juniorsilvarc0/whitehousevillage/apps/api/internal/modules/disponibilidade"
+	"github.com/juniorsilvarc0/whitehousevillage/apps/api/internal/modules/integrations"
+	"github.com/juniorsilvarc0/whitehousevillage/apps/api/internal/modules/integrations/mcp"
 	"github.com/juniorsilvarc0/whitehousevillage/apps/api/internal/modules/inventario"
 	"github.com/juniorsilvarc0/whitehousevillage/apps/api/internal/modules/manutencao"
 	"github.com/juniorsilvarc0/whitehousevillage/apps/api/internal/modules/reservas"
@@ -113,6 +115,12 @@ type Deps struct {
 
 	// Agenda é a agenda operacional (rotas_agenda.go, recurso `agenda`).
 	Agenda *agenda.Handler
+
+	// Integracoes são os tokens de API (rotas_integracoes.go, recurso
+	// `integrations`); MCP é o servidor MCP que os usa. Nulo só no teste de
+	// contrato, que monta a tabela sem subir nada.
+	Integracoes *integrations.Handler
+	MCP         *mcp.Servidor
 }
 
 // Rotas devolve a tabela completa da API v1, concatenando os grupos.
@@ -140,6 +148,7 @@ func Rotas(d Deps) []Rota {
 		rotasBens,
 		rotasManutencao,
 		rotasAgenda,
+		rotasIntegracoes,
 	} {
 		todas = append(todas, grupo(d)...)
 	}

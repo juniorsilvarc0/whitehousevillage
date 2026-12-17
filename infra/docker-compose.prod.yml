@@ -139,6 +139,27 @@ services:
       API_PORT: "8080"
       TZ: America/Fortaleza
       MEDIA_DIR: /data/midia
+      # Endereço público do gestor: a API o devolve ao emitir um token de API,
+      # no comando `claude mcp add` que a tela de Integrações mostra
+      # (docs/integracao.md §6a). O painel fala com a API pela rede interna, e
+      # sem isto a URL sairia como http://api:8080.
+      PUBLIC_URL: https://gestor.whitehousevillage.com.br
+    # A API continua SEM rota pública própria, com UMA exceção: o servidor MCP.
+    # O Claude Code de quem opera o gestor fala com ele direto, de fora, com um
+    # token `whv_…` — não há sessão de navegador para o painel repassar.
+    # `Path` exato, não `PathPrefix`: nada além de /api/v1/mcp sai por aqui; o
+    # resto do host continua no painel (a regra mais longa vence, e a
+    # prioridade explícita tira a dúvida). A rota tem limitador por IP antes da
+    # autenticação (internal/router/router.go, LimitadorDoMCP).
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.mcp.rule=Host(`gestor.whitehousevillage.com.br`) && Path(`/api/v1/mcp`)
+      - traefik.http.routers.mcp.priority=100
+      - traefik.http.routers.mcp.entrypoints=websecure
+      - traefik.http.routers.mcp.tls.certresolver=le
+      - traefik.http.routers.mcp.middlewares=seguranca@docker
+      - traefik.http.routers.mcp.service=mcp
+      - traefik.http.services.mcp.loadbalancer.server.port=8080
     # Fotos e vídeos enviados pelo painel (docs/site-cms.md §8). Volume nomeado:
     # com `name: whv-gestao` ele vira `whv-gestao_midia` no host — prefixo
     # próprio, nenhum outro projeto da VPS o enxerga. Sobrevive a todo redeploy

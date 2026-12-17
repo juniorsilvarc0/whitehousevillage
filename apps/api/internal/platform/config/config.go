@@ -24,6 +24,13 @@ type Config struct {
 	// MediaDir é o volume das fotos e vídeos enviados pelo painel para o site
 	// (docs/site-cms.md §8). Em contêiner, /data/midia; em dev, ./data/midia.
 	MediaDir string
+
+	// PublicURL é o endereço público do gestor (ex.:
+	// https://gestor.whitehousevillage.com.br), sem barra final. Serve para a
+	// API dizer ao painel onde fica o servidor MCP: o painel chama a API pela
+	// rede interna (http://api:8080), e o Host desse pedido não é o que a
+	// pessoa digita no Claude Code. Vazio: deduzido do pedido (bom em dev).
+	PublicURL string
 }
 
 // Load lê o ambiente. Em desenvolvimento aceita padrões; em produção exige os
@@ -38,6 +45,7 @@ func Load() (Config, error) {
 		Timezone:    env("TZ", "America/Fortaleza"),
 		CORSOrigins: split(env("CORS_ORIGINS", "http://localhost:3000")),
 		MediaDir:    env("MEDIA_DIR", "./data/midia"),
+		PublicURL:   strings.TrimRight(strings.TrimSpace(env("PUBLIC_URL", "")), "/"),
 	}
 
 	var err error

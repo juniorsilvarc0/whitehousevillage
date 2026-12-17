@@ -96,17 +96,15 @@ Segredo (header ou query) + `Idempotency-Key`; o retry do emissor nunca duplica 
 
 ## 5. Tokens de API
 
-```go
-const prefix = "whv_"
-raw   := base64url(random(32))
-token := prefix + raw                 // exibido UMA única vez
-hash  := sha256(token)                // é isso que vai para o banco
-```
+**Entregue em 17/12/2026** (migration `20261217120000_tokens_de_api`, módulo `internal/modules/integrations`, tela `/app/integracoes`).
 
-- `api_tokens(name, prefix, token_hash, scopes[], expires_at, last_used_at, revoked_at)`.
-- **Escopos** (`reservations:read`, `crm:write`, …) e expiração — evolução sobre o all-or-nothing do SanareVita.
-- Revogação é soft (`revoked_at`), preservando histórico. `last_used_at` atualizado fire-and-forget.
-- Índice parcial `WHERE revoked_at IS NULL` para o lookup ser barato.
+- `whv_` + 32 bytes aleatórios (base64url). O banco guarda só o `sha256` e o prefixo de exibição (`whv_a1B2c3D4`); o texto puro sai **uma única vez**, na resposta do `POST /integrations/api-tokens`, com `Cache-Control: no-store`.
+- **O token age como um usuário** (`user_id`), com a matriz do perfil dele relida do banco a cada pedido — o mesmo `CarregarSessao` do login. Não há matriz paralela para tokens (regra 8): desativar o usuário ou mudar o perfil dele vale para o token na requisição seguinte. Isto substitui os "escopos" (`reservations:read`, …) que este documento projetava.
+- **Só leitura** (`read_only`) é o único recorte: a matriz fica só com as células `ver`, e o sinalizador de perfil raiz cai junto.
+- **Token de outra pessoa**: emitir com `user_id` alheio exige ter todas as células que ela tem (a régua de `modules/users/autoridade.go`); só administrador emite para administrador.
+- **Token não gere token**: as seis rotas de `/integrations/api-tokens` recusam pedido autenticado por token (`403`). Um token vazado não emite outro para sobreviver à revogação.
+- Revogação soft (`revoked_at`), idempotente. Revogado, vencido ou de usuário inativo: `401` igual a token inexistente. `last_used_at` com precisão de um minuto.
+- Escrita feita com token é auditada em nome do usuário dono, com `user_agent` terminando em `whv-mcp` quando veio pelo MCP.
 
 ## 6. Agente de IA
 
@@ -122,9 +120,41 @@ WhatsApp → uazapi → webhook do sistema → (conversa em 'bot') → relay do 
 
 - **Relay configurável na interface** (`app_settings`), com precedência UI → env → desligado, e indicador de estado na tela.
 - **Ferramentas** expostas em `/api/v1/integracao/*`, autenticadas por token de API com escopo: consultar disponibilidade, gerar orçamento, criar pré-reserva, agendar visita, registrar lead, consultar reserva.
-- **Servidor MCP** equivalente para agentes que falam MCP.
+- **Servidor MCP**: entregue em 17/12/2026 — ver §6a. Cobre a gestão inteira, não só as ferramentas do relay.
 - **Takeover**: assumir a conversa muda o status para `human` e corta o relay imediatamente; o agente é avisado.
 - Assinatura do bot configurável (o sistema é a fonte da verdade; o agente lê e aplica o prefixo).
+
+## 6a. Servidor MCP — o gestor pelo Claude Code
+
+`POST /api/v1/mcp` (`internal/modules/integrations/mcp`). Quem opera o gestor usa a **própria conta do Claude** para cadastrar, consultar, editar e excluir pelo chat — clientes, reservas, tarifas, CRM, manutenção, agenda, tudo o que a matriz do usuário permite.
+
+### Como ligar (o que a tela de Integrações mostra)
+
+1. No painel, **Integrações → Emitir token**: nome, usuário como quem o token age, só leitura, validade.
+2. Copie o comando que aparece (o token não é exibido de novo):
+
+```bash
+claude mcp add --transport http whv-gestor https://gestor.whitehousevillage.com.br/api/v1/mcp --header "Authorization: Bearer whv_…"
+```
+
+3. Abra `claude` (`/mcp` confere a conexão) e peça: *"cadastre o cliente Maria Souza, telefone +55 85 99999-0001"*, *"quais reservas entram sexta?"*, *"abra uma ordem de manutenção para o ar da suíte 1 do AP-03"*.
+
+Para usar numa sessão do Claude Code na nuvem, o host do gestor precisa estar liberado na rede do ambiente.
+
+### Como funciona
+
+- **Quatro ferramentas genéricas**, não uma por rota: `quem_sou_eu`, `listar_operacoes`, `descrever_operacao`, `executar_operacao`. O catálogo sai da **tabela de rotas** e a descrição sai do **`openapi.yaml` embutido no binário** — rota nova no gestor é ferramenta nova no MCP no mesmo deploy, sem código no MCP.
+- **Execução em processo pela API inteira**: `executar_operacao` monta um pedido HTTP e o entrega ao handler raiz com o MESMO `Authorization`. Passa de novo por request id, IP real, auditoria, autenticação, célula da matriz, decodificação estrita (campo desconhecido = 422) e idempotência. O MCP não tem atalho para service nenhum — é isso que garante que o agente nunca faz o que o usuário não faria no painel.
+- **Fora do catálogo**: rotas públicas e sondas, `/auth/*` (exceto `GET /auth/me`), `/stream` (SSE), o próprio `/mcp`, `/integrations/api-tokens` e uploads só-multipart (fotos e vídeos se enviam pelo painel). Respostas não-JSON (PDF) são resumidas, não transmitidas; JSON acima de 60 mil caracteres é cortado com aviso para paginar.
+- **Idempotência**: `POST` sem `idempotency_key` recebe uma gerada, informada na resposta para o agente reusar se repetir.
+- **Transporte**: Streamable HTTP sem sessão e sem SSE — POST com JSON-RPC 2.0, resposta `application/json`, `202` para notificação, `405` para `GET`. Versões 2025-11-25, 2025-06-18, 2025-03-26 e 2024-11-05. Lote JSON-RPC não é aceito (a spec o removeu em 2025-06-18).
+- **Instruções ao modelo** (no `initialize`): centavos, `[check_in, check_out)`, fuso `America/Fortaleza`, PATCH ausente × `null`, `409 DATE_CONFLICT` não se repete, confirmar antes de excluir.
+
+### Limites conhecidos
+
+- Sem OAuth: a credencial é o token no cabeçalho. Quem tem o arquivo de configuração do Claude Code tem o token — por isso o token tem validade opcional, só leitura e revogação imediata.
+- **Exposição**: a API não tem rota pública própria; o `/api/v1/mcp` é a única exceção. O Traefik o encaminha direto à API (`Host(gestor) && Path(/api/v1/mcp)`, `infra/docker-compose.prod.yml`), e o resto do host continua no painel. `PUBLIC_URL` diz à API qual endereço pôr no comando.
+- **Limitador** por IP antes da autenticação: 600 pedidos/min (`LimitadorDoMCP`), na memória do processo — a mesma dívida D1 do limitador da vitrine. Abuso com token válido se resolve revogando.
 
 ## 7. Registro de tudo
 

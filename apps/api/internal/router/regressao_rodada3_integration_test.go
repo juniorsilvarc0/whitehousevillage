@@ -1035,7 +1035,9 @@ func TestNenhumaRotaComCorpoAceitaCampoDesconhecido(t *testing.T) {
 	// horário): os handlers leem o corpo ANTES de procurar o registro, então um
 	// id bem formado basta; se um deles passar a buscar antes, a varredura
 	// acusa 404 em vez de passar verde.
-	for _, prefixo := range []string{"/rooms", "/inventory/items", "/inventory/counts", "/inventory/issues", "/maintenance-orders", "/agenda"} {
+	// Os tokens de API (PUT/PATCH /integrations/api-tokens/{id}) seguem a mesma
+	// ordem: corpo primeiro, token depois.
+	for _, prefixo := range []string{"/rooms", "/inventory/items", "/inventory/counts", "/inventory/issues", "/maintenance-orders", "/agenda", "/integrations/api-tokens"} {
 		alvos[prefixo] = uuid.New()
 	}
 

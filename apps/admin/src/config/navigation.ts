@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 import {
   CalendarRange, LayoutGrid, ClipboardList, Columns3, ContactRound, MessageCircle,
-  CalendarDays, Wallet, Users, Armchair, Share2, ChartLine, SlidersHorizontal, Calculator, BookUser, Globe, Wrench,
+  CalendarDays, Wallet, Users, Armchair, Share2, ChartLine, SlidersHorizontal, Calculator, BookUser, Globe, Wrench, KeyRound,
 } from "lucide-react";
 
 import type { RecursoCodigo } from "@/lib/auth/recursos";
@@ -197,6 +197,7 @@ export const CATALOGO: NavItem[] = [
   // Textos, fotos e vídeos do site de vendas (docs/site-cms.md).
   { title: "Site",          href: "/app/site",          icon: Globe,             group: "Administração", recurso: "site" },
 
+  { title: "Integrações",   href: "/app/integracoes",   icon: KeyRound,          group: "Administração", recurso: "integrations" },
   { title: "Configurações", href: "/app/configuracoes", icon: SlidersHorizontal, group: "Administração", recurso: "settings" },
 ];
 

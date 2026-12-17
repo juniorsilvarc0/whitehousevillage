@@ -19,6 +19,8 @@ import (
 	"github.com/juniorsilvarc0/whitehousevillage/apps/api/internal/modules/contatos"
 	"github.com/juniorsilvarc0/whitehousevillage/apps/api/internal/modules/crm"
 	"github.com/juniorsilvarc0/whitehousevillage/apps/api/internal/modules/disponibilidade"
+	"github.com/juniorsilvarc0/whitehousevillage/apps/api/internal/modules/integrations"
+	"github.com/juniorsilvarc0/whitehousevillage/apps/api/internal/modules/integrations/mcp"
 	"github.com/juniorsilvarc0/whitehousevillage/apps/api/internal/modules/inventario"
 	"github.com/juniorsilvarc0/whitehousevillage/apps/api/internal/modules/manutencao"
 	"github.com/juniorsilvarc0/whitehousevillage/apps/api/internal/modules/reservas"
@@ -33,6 +35,7 @@ import (
 	"github.com/juniorsilvarc0/whitehousevillage/apps/api/internal/platform/config"
 	"github.com/juniorsilvarc0/whitehousevillage/apps/api/internal/platform/db"
 	"github.com/juniorsilvarc0/whitehousevillage/apps/api/internal/platform/httpx"
+	"github.com/juniorsilvarc0/whitehousevillage/apps/api/openapi"
 )
 
 // PrefixoDaAPI casa com o `servers` da OpenAPI e com o Path do cookie de
@@ -125,6 +128,12 @@ func NovoComFechamento(o Opcoes) (http.Handler, func(), error) {
 		// Agenda operacional. Montar é OBRIGATÓRIO: rotas_agenda.go não guarda
 		// contra handler nulo.
 		Agenda: agenda.NovoHandler(o.Pool, tx),
+
+		// Tokens de API e o servidor MCP. O MCP nasce sem catálogo nem
+		// destino: os dois só existem depois da tabela e do handler raiz, e
+		// chegam pelo Configurar logo abaixo, antes de qualquer conexão.
+		Integracoes: integrations.NovoHandler(o.Pool, tx, o.Config.PublicURL),
+		MCP:         mcp.NovoServidor(VersaoDoMCP, PrefixoDaAPI, openapi.Documento),
 	}
 
 	prepararVolumeDeMidia(o.Config.MediaDir)
@@ -137,8 +146,15 @@ func NovoComFechamento(o Opcoes) (http.Handler, func(), error) {
 		return nil, nil, fmt.Errorf("tabela de rotas inválida: %w", err)
 	}
 
-	return montar(o.Config, tabela, autenticador), fechar, nil
+	raiz := montar(o.Config, tabela, autenticador)
+	deps.MCP.Configurar(rotasParaOMCP(tabela), raiz)
+	return raiz, fechar, nil
 }
+
+// VersaoDoMCP é a versão do servidor MCP anunciada no `initialize`. Sobe
+// quando o comportamento das ferramentas muda — não a cada rota nova, que o
+// catálogo já acompanha sozinho.
+const VersaoDoMCP = "1.0.0"
 
 func montar(cfg config.Config, tabela []Rota, autenticador *auth.Autenticador) http.Handler {
 	r := chi.NewRouter()
@@ -172,6 +188,15 @@ func montar(cfg config.Config, tabela []Rota, autenticador *auth.Autenticador) h
 		httpx.Error(w, req, apperr.NotFound("Recurso"))
 	})
 	r.MethodNotAllowed(func(w http.ResponseWriter, req *http.Request) {
+		// O MCP responde 405 de verdade ao GET: é como a spec do transporte
+		// Streamable HTTP manda o servidor dizer "não ofereço stream SSE", e o
+		// cliente (Claude Code) trata 405 como resposta esperada — 404 ele
+		// registraria como falha da conexão.
+		if req.URL.Path == PrefixoDaAPI+RotaDoMCP {
+			w.Header().Set("Allow", http.MethodPost)
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
 		httpx.Error(w, req, apperr.NotFound("Recurso"))
 	})
 
@@ -179,6 +204,7 @@ func montar(cfg config.Config, tabela []Rota, autenticador *auth.Autenticador) h
 	limitadorDaVitrine := LimitadorDaVitrine()
 	limitadorDePreReserva := LimitadorDePreReserva()
 	limitadorDeMidia := LimitadorDeMidia()
+	limitadorDoMCP := LimitadorDoMCP()
 
 	// As sondas primeiro, na RAIZ e fora do prefixo — ver Rota.NaRaiz.
 	for _, rota := range tabela {
@@ -213,12 +239,23 @@ func montar(cfg config.Config, tabela []Rota, autenticador *auth.Autenticador) h
 			}
 		})
 
+		// O MCP é a única rota da API que o Traefik expõe direto à internet
+		// (infra/docker-compose.prod.yml): o limitador por IP vem ANTES da
+		// autenticação, para uma enxurrada de tokens inventados não virar uma
+		// consulta ao banco por pedido.
+		for _, rota := range tabela {
+			if rota.Path == RotaDoMCP && rota.Acesso == AcessoAutenticado {
+				api.With(limitadorDoMCP.Middleware, autenticador.Middleware).
+					Method(rota.Metodo, rota.Path, comTeto(rota, rota.Handler))
+			}
+		}
+
 		// Grupo protegido: token obrigatório e, salvo justificativa escrita na
 		// tabela, uma célula da matriz de permissões.
 		api.Group(func(priv chi.Router) {
 			priv.Use(autenticador.Middleware)
 			for _, rota := range tabela {
-				if rota.Acesso == AcessoPublico {
+				if rota.Acesso == AcessoPublico || rota.Path == RotaDoMCP {
 					continue
 				}
 				h := http.Handler(rota.Handler)
@@ -270,6 +307,13 @@ func EhMidiaPublica(r Rota) bool {
 // tantos. Sob os 120/min da vitrine, o vídeo travaria no meio para um
 // visitante comum; 1200 ainda corta quem baixa em laço.
 func LimitadorDeMidia() *httpx.Limitador { return httpx.NovoLimitador(1200, time.Minute) }
+
+// LimitadorDoMCP freia o /mcp por IP: 600 pedidos por minuto. Um agente
+// trabalhando faz algumas chamadas por passo — listar, descrever, executar —,
+// e uma pessoa operando pelo chat não passa de dezenas por minuto; 600 deixa
+// folga para um lote de cadastros e corta varredura de tokens. Vive na
+// memória do processo, com a mesma ressalva do LimitadorDaVitrine (dívida D1).
+func LimitadorDoMCP() *httpx.Limitador { return httpx.NovoLimitador(600, time.Minute) }
 
 // tetoPorRequisicao: consulta presa não deve segurar conexão para sempre.
 // Abaixo do WriteTimeout do servidor, para o cliente receber a resposta de
