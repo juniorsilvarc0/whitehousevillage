@@ -239,10 +239,11 @@ func montar(cfg config.Config, tabela []Rota, autenticador *auth.Autenticador) h
 			}
 		})
 
-		// O MCP é a única rota da API que o Traefik expõe direto à internet
-		// (infra/docker-compose.prod.yml): o limitador por IP vem ANTES da
-		// autenticação, para uma enxurrada de tokens inventados não virar uma
-		// consulta ao banco por pedido.
+		// O MCP é a rota que um cliente de fora (o Claude Code) chama com token,
+		// repassada pelo painel (apps/admin/src/app/api/v1/mcp/route.ts), que
+		// encaminha o X-Forwarded-For e deixa o RealIP achar o IP de origem. O
+		// limitador por IP vem ANTES da autenticação, para uma enxurrada de
+		// tokens inventados não virar uma consulta ao banco por pedido.
 		for _, rota := range tabela {
 			if rota.Path == RotaDoMCP && rota.Acesso == AcessoAutenticado {
 				api.With(limitadorDoMCP.Middleware, autenticador.Middleware).

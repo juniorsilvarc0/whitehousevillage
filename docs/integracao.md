@@ -153,7 +153,7 @@ Para usar numa sessão do Claude Code na nuvem, o host do gestor precisa estar l
 ### Limites conhecidos
 
 - Sem OAuth: a credencial é o token no cabeçalho. Quem tem o arquivo de configuração do Claude Code tem o token — por isso o token tem validade opcional, só leitura e revogação imediata.
-- **Exposição**: a API não tem rota pública própria; o `/api/v1/mcp` é a única exceção. O Traefik o encaminha direto à API (`Host(gestor) && Path(/api/v1/mcp)`, `infra/docker-compose.prod.yml`), e o resto do host continua no painel. `PUBLIC_URL` diz à API qual endereço pôr no comando.
+- **Exposição**: a API continua sem rota pública própria. O `/api/v1/mcp` chega ao painel como qualquer outra URL do gestor, e o painel (`apps/admin/src/app/api/v1/mcp/route.ts`) o repassa à API pela rede interna. Só `POST` passa, com teto de 2 MiB no corpo e 60 s de espera. Cabeçalhos repassados: lista fechada (`Authorization`, `Content-Type`, `Accept`, `Mcp-Protocol-Version`, `User-Agent`, `X-Request-Id`, IP de origem), e cookie nunca. Por isso funciona com qualquer proxy na frente da VPS, sem rótulo novo. `PUBLIC_URL` diz à API qual endereço pôr no comando.
 - **Limitador** por IP antes da autenticação: 600 pedidos/min (`LimitadorDoMCP`), na memória do processo — a mesma dívida D1 do limitador da vitrine. Abuso com token válido se resolve revogando.
 
 ## 7. Registro de tudo
